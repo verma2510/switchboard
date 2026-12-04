@@ -28,9 +28,14 @@ app.use(authRouter);
 app.use('/api', apiRouter);
 
 // Last resort: never leak a stack trace, never hang a request.
+// Body-parser errors (bad JSON, too large, bad encoding) carry a 4xx status:
+// keep it. A webhook must never get a 5xx for a request it cannot read.
 app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  const status = (err as { status?: number })?.status;
+  if (res.headersSent) return;
+  if (typeof status === 'number' && status >= 400 && status < 500) return res.status(status).json({ error: 'bad request' });
   console.error(err);
-  if (!res.headersSent) res.status(500).json({ error: 'internal error' });
+  res.status(500).json({ error: 'internal error' });
 });
 
 const server = createServer(app);
