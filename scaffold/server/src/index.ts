@@ -1,17 +1,44 @@
 import express from 'express';
 import { createServer } from 'node:http';
 import { config } from './config.js';
+import { ensureIndexes } from './store.js';
+import { getRedis } from './redis.js';
+import { webhookRouter } from './webhook.js';
+import { graderRouter } from './grader.js';
 
 const app = express();
+app.disable('x-powered-by');
 
+// Ready = MongoDB indexes exist and Redis answers. Until then the load
+// balancer (and the check) must not send traffic here.
+let ready = false;
 app.get('/healthz', (_req, res) => {
-  res.json({ ok: true });
+  res.status(ready ? 200 : 503).json({ ok: ready });
 });
 
-// Everything else is yours.
+// Before express.json(): the webhook needs the raw bytes for its signature.
+app.use(webhookRouter);
+app.use(express.json({ limit: '64kb' }));
+app.use('/__grader', graderRouter);
 
-// A plain http server, so you can attach WebSockets to it.
+// Last resort: never leak a stack trace, never hang a request.
+app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  console.error(err);
+  if (!res.headersSent) res.status(500).json({ error: 'internal error' });
+});
+
 const server = createServer(app);
 server.listen(config.port, () => {
   console.log(`server on http://localhost:${config.port}`);
+});
+
+async function init() {
+  await ensureIndexes();
+  await getRedis().ping();
+  ready = true;
+  console.log('ready');
+}
+init().catch((e) => {
+  console.error('startup failed', e);
+  process.exit(1);
 });
