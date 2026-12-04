@@ -8,6 +8,7 @@ import { graderRouter } from './grader.js';
 import { startOutboxWorker } from './outbox.js';
 import { authRouter } from './auth.js';
 import { apiRouter } from './api.js';
+import { attachRealtime } from './realtime.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -33,6 +34,7 @@ app.use((err: unknown, _req: express.Request, res: express.Response, _next: expr
 });
 
 const server = createServer(app);
+attachRealtime(server);
 server.listen(config.port, () => {
   console.log(`server on http://localhost:${config.port}`);
 });
