@@ -6,6 +6,8 @@ import { getRedis } from './redis.js';
 import { webhookRouter } from './webhook.js';
 import { graderRouter } from './grader.js';
 import { startOutboxWorker } from './outbox.js';
+import { authRouter } from './auth.js';
+import { apiRouter } from './api.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -21,6 +23,8 @@ app.get('/healthz', (_req, res) => {
 app.use(webhookRouter);
 app.use(express.json({ limit: '64kb' }));
 app.use('/__grader', graderRouter);
+app.use(authRouter);
+app.use('/api', apiRouter);
 
 // Last resort: never leak a stack trace, never hang a request.
 app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
