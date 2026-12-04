@@ -3,6 +3,7 @@ import { config } from './config.js';
 import { verifyPigeonSignature } from './pigeon-signature.js';
 import { collections, isWorkspace, touchConversation, isDuplicateKey, type OutStatus } from './store.js';
 import { appendEvent } from './events.js';
+import { isOutStatus, statusesBelow } from './status.js';
 
 // POST /webhooks/pigeon
 //
@@ -75,14 +76,11 @@ export async function storeInbound(ws: string, messageId: string, from: string, 
   await c.inbound.updateOne({ _id }, { $set: { evented: true } });
 }
 
-// queued < sent < delivered|failed. Statuses arrive out of order and
-// duplicated, so a status only ever moves forward.
-const RANK: Record<OutStatus, number> = { queued: 0, sent: 1, delivered: 2, failed: 2 };
-
+// A status only moves forward (see status.ts); duplicates and late arrivals are ignored.
 export async function applyStatus(ws: string, clientRef: unknown, status: unknown, pigeonId: unknown): Promise<void> {
-  if (typeof clientRef !== 'string' || typeof status !== 'string' || !(status in RANK)) return; // nothing we can use
-  const next = status as OutStatus;
-  const lower = (Object.keys(RANK) as OutStatus[]).filter((s) => RANK[s] < RANK[next]);
+  if (typeof clientRef !== 'string' || !isOutStatus(status)) return; // nothing we can use
+  const next: OutStatus = status;
+  const lower = statusesBelow(next);
   const c = await collections();
   const doc = await c.outbound.findOneAndUpdate(
     { _id: ws + ':' + clientRef, status: { $in: lower } },
