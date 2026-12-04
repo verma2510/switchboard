@@ -1,7 +1,9 @@
 import { Router, type RequestHandler } from 'express';
 import { timingSafeEqual } from 'node:crypto';
 import { config } from './config.js';
-import { collections, WORKSPACES } from './store.js';
+import { collections, isWorkspace, WORKSPACES } from './store.js';
+import { enqueueReply } from './outbox.js';
+import { claim } from './conversations.js';
 import { getRedis } from './redis.js';
 import { route } from './http-util.js';
 
@@ -33,6 +35,25 @@ graderRouter.post('/reset', route(async (_req, res) => {
     if (drop.length) await redis.del(...drop);
   } while (cursor !== '0');
   res.status(200).json({ ok: true });
+}));
+
+const isText = (v: unknown, max: number): v is string => typeof v === 'string' && v.length > 0 && v.length <= max;
+
+// As if an agent typed a reply. 202 once it is in the outbox.
+graderRouter.post('/reply', route(async (req, res) => {
+  const { workspace, contact, text, client_ref } = req.body ?? {};
+  if (!isWorkspace(workspace)) return res.status(404).json({ error: 'unknown workspace' });
+  if (!isText(contact, 64) || !isText(text, 4096) || !isText(client_ref, 200)) return res.status(400).json({ error: 'contact, text and client_ref are required' });
+  const r = await enqueueReply(workspace, contact, text, client_ref, 'grader');
+  res.status(202).json({ client_ref, status: r.doc.status });
+}));
+
+graderRouter.post('/claim', route(async (req, res) => {
+  const { workspace, contact, agent } = req.body ?? {};
+  if (!isWorkspace(workspace)) return res.status(404).json({ error: 'unknown workspace' });
+  if (!isText(contact, 64) || !isText(agent, 200)) return res.status(400).json({ error: 'contact and agent are required' });
+  const r = await claim(workspace, contact, agent);
+  res.status(r === 'ok' ? 200 : 409).json({ assignee: r === 'ok' ? agent : undefined, result: r });
 }));
 
 graderRouter.get('/snapshot', route(async (_req, res) => {

@@ -5,6 +5,7 @@ import { ensureIndexes } from './store.js';
 import { getRedis } from './redis.js';
 import { webhookRouter } from './webhook.js';
 import { graderRouter } from './grader.js';
+import { startOutboxWorker } from './outbox.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -35,6 +36,7 @@ server.listen(config.port, () => {
 async function init() {
   await ensureIndexes();
   await getRedis().ping();
+  startOutboxWorker(); // also resumes replies a previous (killed) process left behind
   ready = true;
   console.log('ready');
 }
